@@ -1,0 +1,49 @@
+<svg width="1600" height="960" viewBox="0 0 1600 960" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <style>
+    .bg{fill:#f7f8fb}.panel{fill:#fff;stroke:#dfe5ee;stroke-width:1}.mutepanel{fill:#f8fafc;stroke:#e7ecf3}.text{fill:#101828;font:700 22px Inter,Segoe UI,Arial}.h2{fill:#101828;font:700 17px Inter,Segoe UI,Arial}.small{fill:#667085;font:400 13px Inter,Segoe UI,Arial}.tiny{fill:#667085;font:600 11px Inter,Segoe UI,Arial}.label{fill:#344054;font:600 13px Inter,Segoe UI,Arial}.orange{fill:#f05a28}.green{fill:#14a46c}.red{fill:#d92d20}.blue{fill:#2e90fa}.purple{fill:#6f5cff}.line{stroke:#e7ecf3;stroke-width:1}.shadow{filter:url(#shadow)}
+  </style>
+  <defs><filter id="shadow" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="8" stdDeviation="12" flood-color="#101828" flood-opacity=".08"/></filter></defs>
+  <rect width="1600" height="960" class="bg"/>
+  <rect x="0" y="0" width="178" height="960" fill="#fff"/><rect x="177" y="0" width="1" height="960" fill="#e7ecf3"/>
+  <text x="28" y="42" class="text">iCreative</text><text x="28" y="66" class="small">Project Ops</text>
+  <rect x="16" y="118" width="146" height="34" rx="7" fill="#fff3ec"/><text x="48" y="140" class="label" fill="#f05a28">Projects</text>
+  <text x="48" y="188" class="small">Assets</text><text x="48" y="236" class="small">QC Pipeline</text><text x="48" y="284" class="small">Outsource</text><text x="48" y="332" class="small">Settings</text>
+  <rect x="206" y="28" width="1346" height="70" rx="12" class="panel shadow"/>
+  <text x="228" y="61" class="text">AI-Chat / Batch 2026-05-21</text><text x="228" y="83" class="small">Upload input, gan checklist, chay QC Gemini va gom feedback cho outsource.</text>
+  <rect x="1264" y="44" width="126" height="36" rx="8" fill="#fff3ec" stroke="#ffd6c2"/><text x="1287" y="67" class="label" fill="#d9480f">Draft batch</text>
+  <rect x="1400" y="44" width="126" height="36" rx="8" fill="#f05a28"/><text x="1425" y="67" fill="#fff" font="700 13px Inter,Segoe UI,Arial">Start QC</text>
+
+  <rect x="206" y="122" width="842" height="276" rx="12" class="panel shadow"/>
+  <text x="228" y="160" class="h2">Upload input</text><text x="228" y="184" class="small">Keo tha nhieu file/folder. File lon dung resumable upload, co resume khi mat mang.</text>
+  <rect x="228" y="210" width="798" height="146" rx="12" fill="#f8fafc" stroke="#cfd8e6" stroke-dasharray="8 8"/>
+  <circle cx="627" cy="260" r="26" fill="#fff3ec"/><path d="M627 246v29M613 260l14-14 14 14" stroke="#f05a28" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="496" y="308" class="label">Drop video/folder here or browse</text><text x="472" y="330" class="small">MP4, MOV, AVI, MKV. Tu dong giu cau truc thu muc.</text>
+  <rect x="228" y="370" width="168" height="34" rx="8" fill="#f05a28"/><text x="258" y="392" fill="#fff" font="700 13px Inter,Segoe UI,Arial">Browse files</text>
+  <rect x="410" y="370" width="174" height="34" rx="8" fill="#fff" stroke="#dfe5ee"/><text x="436" y="392" class="label">Paste NMS link</text>
+
+  <rect x="1072" y="122" width="480" height="276" rx="12" class="panel shadow"/>
+  <text x="1094" y="160" class="h2">Checklist template</text><text x="1094" y="184" class="small">Moi app co rule rieng. Gemini chi comment theo rule da bat.</text>
+  <rect x="1094" y="210" width="436" height="42" rx="8" fill="#f8fafc"/><rect x="1110" y="224" width="14" height="14" rx="3" fill="#14a46c"/><text x="1136" y="236" class="label">Dung app flow va screen order</text><text x="1440" y="236" class="tiny">Blocker</text>
+  <rect x="1094" y="262" width="436" height="42" rx="8" fill="#f8fafc"/><rect x="1110" y="276" width="14" height="14" rx="3" fill="#14a46c"/><text x="1136" y="288" class="label">Khong sai text / brand / CTA</text><text x="1440" y="288" class="tiny">Major</text>
+  <rect x="1094" y="314" width="436" height="42" rx="8" fill="#f8fafc"/><rect x="1110" y="328" width="14" height="14" rx="3" fill="#14a46c"/><text x="1136" y="340" class="label">Dung duration va no black frame</text><text x="1440" y="340" class="tiny">Major</text>
+
+  <rect x="206" y="426" width="842" height="406" rx="12" class="panel shadow"/>
+  <text x="228" y="464" class="h2">Input queue</text><text x="228" y="488" class="small">Phan batch theo outsource va revision.</text>
+  <line x1="228" y1="518" x2="1026" y2="518" class="line"/>
+  <text x="228" y="545" class="tiny">FILE</text><text x="548" y="545" class="tiny">OUTSOURCE</text><text x="686" y="545" class="tiny">QC</text><text x="822" y="545" class="tiny">REVISION</text><text x="944" y="545" class="tiny">STATUS</text>
+  <rect x="228" y="562" width="798" height="56" rx="8" fill="#f8fafc"/><text x="248" y="590" class="label">ai_chat_intro_01.mp4</text><text x="548" y="590" class="small">Nguyen A</text><rect x="686" y="574" width="84" height="24" rx="12" fill="#fff7e8"/><text x="704" y="590" class="tiny" fill="#b54708">Scanning</text><text x="822" y="590" class="small">v1</text><rect x="944" y="574" width="62" height="24" rx="12" fill="#eaf2ff"/><text x="960" y="590" class="tiny" fill="#175cd3">QC</text>
+  <rect x="228" y="630" width="798" height="56" rx="8" fill="#fff"/><text x="248" y="658" class="label">ai_chat_paywall_02.mp4</text><text x="548" y="658" class="small">Tran B</text><rect x="686" y="642" width="84" height="24" rx="12" fill="#fff0ef"/><text x="710" y="658" class="tiny" fill="#b42318">Fail</text><text x="822" y="658" class="small">v2</text><rect x="944" y="642" width="62" height="24" rx="12" fill="#fff0ef"/><text x="957" y="658" class="tiny" fill="#b42318">Fix</text>
+  <rect x="228" y="698" width="798" height="56" rx="8" fill="#fff"/><text x="248" y="726" class="label">ai_chat_result_03.mov</text><text x="548" y="726" class="small">Le C</text><rect x="686" y="710" width="84" height="24" rx="12" fill="#eaf8f1"/><text x="710" y="726" class="tiny" fill="#027a48">Pass</text><text x="822" y="726" class="small">v1</text><rect x="944" y="710" width="62" height="24" rx="12" fill="#eaf8f1"/><text x="956" y="726" class="tiny" fill="#027a48">Ready</text>
+
+  <rect x="1072" y="426" width="480" height="406" rx="12" class="panel shadow"/>
+  <text x="1094" y="464" class="h2">Project settings</text><text x="1094" y="488" class="small">Thiet lap truoc khi bat dau batch.</text>
+  <text x="1094" y="526" class="tiny">RESIZE PRESET</text>
+  <rect x="1094" y="542" width="436" height="42" rx="8" fill="#f8fafc"/><text x="1114" y="568" class="label">3 kich thuoc chinh</text><text x="1410" y="568" class="small">9:16, 16:9, 1:1</text>
+  <text x="1094" y="616" class="tiny">BACKGROUND MODE</text>
+  <rect x="1094" y="632" width="100" height="34" rx="8" fill="#f05a28"/><text x="1126" y="654" fill="#fff" font="700 13px Inter,Segoe UI,Arial">Blur</text>
+  <rect x="1204" y="632" width="100" height="34" rx="8" fill="#fff" stroke="#dfe5ee"/><text x="1233" y="654" class="label">Color</text>
+  <rect x="1314" y="632" width="100" height="34" rx="8" fill="#fff" stroke="#dfe5ee"/><text x="1344" y="654" class="label">None</text>
+  <rect x="1424" y="632" width="106" height="34" rx="8" fill="#fff" stroke="#dfe5ee"/><text x="1446" y="654" class="label">Fill</text>
+  <text x="1094" y="704" class="tiny">UPLOAD TARGET</text>
+  <rect x="1094" y="720" width="436" height="48" rx="8" fill="#f8fafc"/><text x="1114" y="750" class="label">NMS bucket: meta-nms / AI-Chat</text><text x="1400" y="750" class="small">connected</text>
+</svg>

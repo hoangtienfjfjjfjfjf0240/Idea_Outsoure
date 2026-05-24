@@ -1,0 +1,17 @@
+.next
+node_modules
+.env
+.env.local
+.env.*.local
+worker/.env
+worker/tmp
+__pycache__
+.pytest_cache
+dev-server.log
+dev-server.err.log
+server-wrapper.log
+server-wrapper.err.log
+.local-data
+.resize-test*
+ffmpeg-*/
+tool_resize/
