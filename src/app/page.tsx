@@ -2,30 +2,10 @@
 
 import Link from "next/link";
 import { FormEvent, useEffect, useMemo, useState } from "react";
-import type { CSSProperties } from "react";
-import { useRouter } from "next/navigation";
+import { useAuth } from "@/components/AuthContext";
 import { StatusPill } from "@/components/StatusPill";
-import { isoDate, isoWeek } from "@/lib/period";
 
-type Project = {
-  id: string;
-  name: string;
-  slug: string;
-  subtitle?: string | null;
-  theme_color?: string | null;
-  nms_path?: string | null;
-  baseline_created_date?: string | null;
-  folder_count: number;
-  today_folder_count: number;
-  week_folder_count: number;
-  video_count: number;
-  passed_count: number;
-  approved_count: number;
-  failed_count: number;
-  success_rate: number;
-};
-
-type Folder = {
+type FolderRow = {
   id: string;
   drive_folder_id: string;
   name: string | null;
@@ -50,10 +30,11 @@ type ToolApp = {
 };
 
 type ToolConfig = {
-  input_folders?: string[];
   output_folder?: string;
   mode?: string;
   bg_style?: string;
+  color_color?: string;
+  blur_value?: string;
   move_destination?: string;
   selected_apps?: string[];
   use_gcs?: boolean;
@@ -63,6 +44,13 @@ type ToolConfig = {
   gcs_streams?: Record<string, string>;
   gcs_google_parent_folder?: string;
   gcs_google_channels_list?: string[];
+  core_user?: string;
+};
+
+const presetPackages = {
+  all: ["_11", "_23", "_32", "_34", "_43", "_45", "_169", "_916"],
+  main: ["_916", "_169", "_11"],
+  meta: ["_34", "_916", "_45", "_11"]
 };
 
 function formatDate(value?: string | null) {
@@ -71,32 +59,66 @@ function formatDate(value?: string | null) {
   return `${day}/${month}/${year}`;
 }
 
+function makeDefaultBatchName() {
+  return `Drive Batch ${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}`;
+}
+
+function splitLinks(raw: string) {
+  return raw
+    .split(/[\n,;]+/g)
+    .map((item) => item.trim())
+    .filter(Boolean);
+}
+
+function parseBatchItems(raw: string) {
+  return raw
+    .split(/\n+/g)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => {
+      const [label, ...rest] = line.split("|");
+      const link = (rest.length ? rest.join("|") : label).trim();
+      return {
+        label: rest.length ? label.trim() : "",
+        link
+      };
+    })
+    .filter((item) => item.link);
+}
+
+function presetLabelCount(presets: string[]) {
+  if (presets.length === presetPackages.main.length && presetPackages.main.every((preset) => presets.includes(preset))) return "3 size chính";
+  if (presets.length === presetPackages.meta.length && presetPackages.meta.every((preset) => presets.includes(preset))) return "4 size Meta";
+  if (presets.length === presetPackages.all.length && presetPackages.all.every((preset) => presets.includes(preset))) return "8 size chuẩn";
+  return `${presets.length} size`;
+}
+
 export default function DashboardPage() {
-  const [projectName, setProjectName] = useState("");
-  const [searchTerm, setSearchTerm] = useState("");
-  const [periodFilter, setPeriodFilter] = useState<"all" | "today" | "week">("all");
-  const [projects, setProjects] = useState<Project[]>([]);
-  const [folders, setFolders] = useState<Folder[]>([]);
+  const { permissions } = useAuth();
+  const [folders, setFolders] = useState<FolderRow[]>([]);
   const [toolApps, setToolApps] = useState<ToolApp[]>([]);
   const [toolConfig, setToolConfig] = useState<ToolConfig | null>(null);
   const [toolDir, setToolDir] = useState("");
-  const [selectedToolApp, setSelectedToolApp] = useState("");
+  const [batchName, setBatchName] = useState(makeDefaultBatchName);
+  const [linksText, setLinksText] = useState("");
+  const [resizeMode, setResizeMode] = useState("blur");
+  const [periodScope, setPeriodScope] = useState<"day" | "week">("day");
+  const [presets, setPresets] = useState<string[]>(presetPackages.main);
+  const [outputFolder, setOutputFolder] = useState("");
+  const [copyToUnc, setCopyToUnc] = useState(true);
+  const [uploadMetaGcs, setUploadMetaGcs] = useState(false);
+  const [uploadGoogleGcs, setUploadGoogleGcs] = useState(false);
+  const [selectedAppNames, setSelectedAppNames] = useState<string[]>([]);
+  const [appSearch, setAppSearch] = useState("");
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState("");
-  const router = useRouter();
-  const currentPeriod = useMemo(() => ({ today: isoDate(), week: isoWeek() }), []);
+  const [lastProject, setLastProject] = useState<{ id: string; name: string } | null>(null);
 
-  async function loadAll() {
-    const [projectRes, folderRes] = await Promise.all([
-      fetch("/api/projects", { cache: "no-store" }),
-      fetch("/api/folders", { cache: "no-store" })
-    ]);
-    const projectJson = await projectRes.json();
-    const folderJson = await folderRes.json();
-    if (!projectRes.ok) throw new Error(projectJson.error ?? "Không thể tải danh sách dự án");
-    if (!folderRes.ok) throw new Error(folderJson.error ?? "Không thể tải danh sách batch");
-    setProjects(projectJson.projects);
-    setFolders(folderJson.folders);
+  async function loadFolders() {
+    const res = await fetch("/api/folders", { cache: "no-store" });
+    const json = await res.json();
+    if (!res.ok) throw new Error(json.error ?? "Không thể tải danh sách batch");
+    setFolders(json.folders ?? []);
   }
 
   async function loadToolSettings() {
@@ -106,89 +128,147 @@ export default function DashboardPage() {
     setToolApps(json.apps ?? []);
     setToolConfig(json.config ?? null);
     setToolDir(json.toolDir ?? "");
-    const defaultApp = json.config?.selected_apps?.[0] ?? json.config?.move_destination ?? json.selectedApp?.name ?? "";
-    setSelectedToolApp(defaultApp);
-    if (!projectName && defaultApp) setProjectName(defaultApp);
+    setOutputFolder(json.config?.output_folder ?? "");
+    setResizeMode(json.config?.bg_style ?? "blur");
+    setUploadMetaGcs(Boolean(json.config?.use_gcs && json.config?.use_meta !== false));
+    setUploadGoogleGcs(Boolean(json.config?.use_gcs && json.config?.use_google));
+    const configured = json.config?.selected_apps?.length
+      ? json.config.selected_apps
+      : json.config?.move_destination
+        ? [json.config.move_destination]
+        : [];
+    setSelectedAppNames(configured);
   }
 
   useEffect(() => {
-    loadAll().catch((error) => setMessage(error.message));
+    loadFolders().catch((error) => setMessage(error.message));
     loadToolSettings().catch(() => undefined);
   }, []);
 
-  const selectedApp = useMemo(
-    () => toolApps.find((app) => app.name === selectedToolApp) ?? null,
-    [selectedToolApp, toolApps]
-  );
-  const configuredApps = useMemo(() => {
-    const names = toolConfig?.selected_apps?.length ? toolConfig.selected_apps : selectedToolApp ? [selectedToolApp] : [];
+  const visibleApps = useMemo(() => {
+    const query = appSearch.trim().toLowerCase();
+    return toolApps.filter((app) => !query || [app.name, app.folder].join(" ").toLowerCase().includes(query));
+  }, [appSearch, toolApps]);
+
+  const activeApps = useMemo(() => {
+    const names = selectedAppNames.length ? selectedAppNames : toolConfig?.selected_apps?.length ? toolConfig.selected_apps : [];
     return toolApps.filter((app) => names.includes(app.name));
-  }, [selectedToolApp, toolApps, toolConfig?.selected_apps]);
-  const metaBucket = toolConfig?.gcs_streams?.Meta || toolConfig?.gcs_bucket_global || "";
+  }, [selectedAppNames, toolApps, toolConfig?.selected_apps]);
+
+  const parsedItems = useMemo(() => parseBatchItems(linksText), [linksText]);
+  const selectedAppPreview = useMemo(() => selectedAppNames.slice(0, 4), [selectedAppNames]);
+  const selectedAppSummary = selectedAppNames.length ? selectedAppNames.join(" · ") : "Chưa chọn app đích";
+  const metaBucket = toolConfig?.gcs_streams?.Meta || toolConfig?.gcs_bucket_global || activeApps[0]?.gcs_bucket || "";
   const youtubeBucket = toolConfig?.gcs_streams?.Google || "";
-
-  const visibleProjects = useMemo(() => {
-    const query = searchTerm.trim().toLowerCase();
-    return projects.filter((project) => {
-      const matchesPeriod =
-        periodFilter === "today"
-          ? project.today_folder_count > 0 || project.baseline_created_date === currentPeriod.today
-          : periodFilter === "week"
-            ? project.week_folder_count > 0
-            : true;
-      const searchable = [project.name, project.slug, project.subtitle, project.nms_path].filter(Boolean).join(" ").toLowerCase();
-      return matchesPeriod && (!query || searchable.includes(query));
-    });
-  }, [currentPeriod.today, periodFilter, projects, searchTerm]);
-
-  const visibleFolders = useMemo(() => {
-    const query = searchTerm.trim().toLowerCase();
-    return folders.filter((folder) => {
-      const matchesPeriod =
-        periodFilter === "today"
-          ? folder.period_date === currentPeriod.today
-          : periodFilter === "week"
-            ? folder.period_week === currentPeriod.week
-            : true;
-      const searchable = [folder.name, folder.drive_folder_id, folder.project?.name, folder.project?.slug].filter(Boolean).join(" ").toLowerCase();
-      return matchesPeriod && (!query || searchable.includes(query));
-    });
-  }, [currentPeriod.today, currentPeriod.week, folders, periodFilter, searchTerm]);
-
+  const recentFolders = useMemo(() => folders.slice(0, 10), [folders]);
   const totals = useMemo(() => {
-    const totalVideos = visibleProjects.reduce((sum, project) => sum + project.video_count, 0);
-    const passed = visibleProjects.reduce((sum, project) => sum + project.passed_count, 0);
-    const failed = visibleProjects.reduce((sum, project) => sum + project.failed_count, 0);
+    const totalVideos = folders.reduce((sum, folder) => sum + folder.video_count, 0);
+    const approved = folders.reduce((sum, folder) => sum + folder.approved_count, 0);
+    const failed = folders.reduce((sum, folder) => sum + folder.failed_count, 0);
     return {
-      projects: visibleProjects.length,
-      totalVideos,
-      processing: Math.max(totalVideos - passed - failed, 0),
-      successRate: totalVideos ? Math.round((passed / totalVideos) * 100) : 0
+      batches: folders.length,
+      videos: totalVideos,
+      approved,
+      failed,
+      ready: approved
     };
-  }, [visibleProjects]);
+  }, [folders]);
 
-  async function createProject(event: FormEvent) {
+  function togglePresetPackage(next: string) {
+    if (next === "all") return setPresets(presetPackages.all);
+    if (next === "main") return setPresets(presetPackages.main);
+    if (next === "meta") return setPresets(presetPackages.meta);
+    return setPresets([]);
+  }
+
+  function togglePreset(preset: string) {
+    setPresets((current) => current.includes(preset) ? current.filter((item) => item !== preset) : [...current, preset]);
+  }
+
+  function toggleApp(name: string) {
+    setSelectedAppNames((current) => current.includes(name) ? current.filter((item) => item !== name) : [...current, name]);
+  }
+
+  function selectConfiguredApps() {
+    setSelectedAppNames(toolConfig?.selected_apps?.length ? toolConfig.selected_apps : toolConfig?.move_destination ? [toolConfig.move_destination] : []);
+  }
+
+  function selectVisibleApps() {
+    setSelectedAppNames(visibleApps.map((app) => app.name));
+  }
+
+  function clearApps() {
+    setSelectedAppNames([]);
+  }
+
+  async function runBatch(event: FormEvent) {
     event.preventDefault();
-    if (!projectName.trim()) return;
+    if (!permissions.canWriteWorkflow) {
+      setMessage("Bạn cần tài khoản Editor/Admin để chạy batch.");
+      return;
+    }
+
+    const items = parsedItems;
+    if (!items.length) {
+      setMessage("Dán ít nhất một dòng nội dung | link Drive.");
+      return;
+    }
+    if (!presets.length) {
+      setMessage("Chọn ít nhất một preset resize.");
+      return;
+    }
+
     setLoading(true);
-    setMessage("");
+    setMessage("Đang tải Drive folder...");
     try {
-      const res = await fetch("/api/projects", {
+      const importRes = await fetch("/api/local/import-drive-batch", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          name: projectName.trim(),
-          nmsPath: selectedApp?.folder ?? null,
-          subtitle: selectedToolApp ? `Ứng dụng: ${selectedToolApp}` : null
+          batchName,
+          items,
+          linksText
         })
       });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error ?? "Không thể tạo dự án");
-      setProjectName("");
-      await loadAll();
-      router.push(`/projects/${json.project.id}`);
+      const importJson = await importRes.json();
+      if (!importRes.ok) throw new Error(importJson.error ?? "Không thể import Drive batch");
+
+      setLastProject({ id: importJson.project.id, name: importJson.project.name });
+      setMessage(`Đã tải ${importJson.importedVideos} video từ ${importJson.importedFolders?.length ?? 0} folder. Đang resize...`);
+
+      const resizeRes = await fetch("/api/local/resize-project", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          projectId: importJson.project.id,
+          presetKeys: presets,
+          mode: resizeMode,
+          periodScope,
+          outputFolder: outputFolder || undefined,
+          appTag: selectedAppNames[0] || undefined,
+          appTags: selectedAppNames.length ? selectedAppNames : undefined,
+          copyToUnc,
+          uploadToGcs: uploadMetaGcs || uploadGoogleGcs,
+          uploadMetaGcs,
+          uploadGoogleGcs,
+          backgroundColor: toolConfig?.color_color,
+          blurValue: toolConfig?.blur_value,
+          coreUser: toolConfig?.core_user
+        })
+      });
+      const resizeJson = await resizeRes.json();
+      if (!resizeRes.ok) throw new Error(resizeJson.error ?? "Không thể resize batch");
+
+      const gcsText = [
+        resizeJson.copiedUncLinks?.length ? `UNC ${resizeJson.copiedUncLinks.length}` : "",
+        resizeJson.gcsLinks?.length ? `NMS ${resizeJson.gcsLinks.length}` : ""
+      ].filter(Boolean).join(" / ");
+
+      setMessage(`Xong: import ${importJson.importedFolders?.length ?? 0} folder, ${importJson.importedVideos} video, tạo ${resizeJson.outputs?.length ?? 0} output${gcsText ? `. ${gcsText}` : "."}`);
+      setLinksText("");
+      await loadFolders();
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Không thể tạo dự án");
+      setMessage(error instanceof Error ? error.message : "Không thể xử lý batch");
     } finally {
       setLoading(false);
     }
@@ -196,193 +276,301 @@ export default function DashboardPage() {
 
   return (
     <>
-      <section className="filter-bar">
-        <button className={periodFilter === "all" ? "is-active" : ""} onClick={() => setPeriodFilter("all")}>Tất cả</button>
-        <button className={periodFilter === "today" ? "is-active" : ""} onClick={() => setPeriodFilter("today")}>Hôm nay</button>
-        <button className={periodFilter === "week" ? "is-active" : ""} onClick={() => setPeriodFilter("week")}>Tuần này</button>
-        <input
-          aria-label="Tìm kiếm"
-          value={searchTerm}
-          onChange={(event) => setSearchTerm(event.target.value)}
-          placeholder="Tìm app, batch, nguồn upload..."
-        />
-      </section>
-
-      <section className="hero-panel dashboard-control-panel">
-        <form className="create-inline" onSubmit={createProject}>
-          <div className="create-inline-row">
-            <label>
-              Tên dự án/app
-              <input value={projectName} onChange={(event) => setProjectName(event.target.value)} placeholder="Ví dụ: iOS_Heart_Rate" />
-            </label>
-            <label>
-              App trong tool resize
-              <select
-                aria-label="App trong tool resize"
-                value={selectedToolApp}
-                onChange={(event) => {
-                  setSelectedToolApp(event.target.value);
-                  if (event.target.value) setProjectName(event.target.value);
-                }}
-              >
-                <option value="">Chọn app UNC/NMS</option>
-                {toolApps.map((app) => (
-                  <option key={app.name} value={app.name}>{app.name}{app.pinned ? " *" : ""}</option>
-                ))}
-              </select>
-            </label>
-            <button className="primary" disabled={loading || !projectName.trim()}>Tạo dự án</button>
-          </div>
-        </form>
-
-        <div className="metric-row">
-          <div className="metric neutral"><span>Dự án</span><strong>{totals.projects}</strong></div>
-          <div className="metric info"><span>Video</span><strong>{totals.totalVideos}</strong></div>
-          <div className="metric warn"><span>Chờ xử lý</span><strong>{totals.processing}</strong></div>
-          <div className="metric ok"><span>Tỉ lệ pass</span><strong>{totals.successRate}%</strong></div>
-        </div>
-      </section>
-
-      {message ? <p className={`message ${message.toLowerCase().includes("không thể") ? "error" : ""}`}>{message}</p> : null}
-
-      <section className="section tool-manager-panel">
-        <div className="section-head">
-          <div>
-            <h2>Quản lý app từ tool Python</h2>
-            <p>Đọc trực tiếp `config.json` và `custom_links.json` của tool resize để chọn app UNC/NMS và luồng cloud.</p>
-          </div>
-          <span className="open-button">{toolApps.length} app đã lưu</span>
-        </div>
-        <div className="tool-manager-grid">
-          <div className="nms-card">
-            <strong>JSON đang đọc</strong>
-            <span>Thư mục tool: {toolDir || "-"}</span>
-            <span>Output mặc định: {toolConfig?.output_folder || "-"}</span>
-            <span>Mode: {toolConfig?.mode || "-"} / Background: {toolConfig?.bg_style || "-"}</span>
-            <span>Input folders: {toolConfig?.input_folders?.length ?? 0}</span>
-          </div>
-          <div className="gcs-stream-grid compact">
-            <div className={`gcs-stream-card ${toolConfig?.use_meta !== false && metaBucket ? "is-active" : ""}`}>
-              <div className="gcs-stream-head">
-                <div>
-                  <span className="action-label">Meta NMS</span>
-                  <strong>{metaBucket || "Chưa cấu hình"}</strong>
-                </div>
-                <StatusPill value={toolConfig?.use_meta !== false && metaBucket ? "enabled" : "disabled"} />
-              </div>
-              <p>Upload theo prefix app đang chọn trong custom_links.json.</p>
-            </div>
-            <div className={`gcs-stream-card ${toolConfig?.use_google && youtubeBucket ? "is-active" : ""}`}>
-              <div className="gcs-stream-head">
-                <div>
-                  <span className="action-label">YouTube NMS</span>
-                  <strong>{youtubeBucket || "Chưa cấu hình"}</strong>
-                </div>
-                <StatusPill value={toolConfig?.use_google && youtubeBucket ? "enabled" : "disabled"} />
-              </div>
-              <p>Folder cha: {toolConfig?.gcs_google_parent_folder || "-"}</p>
-            </div>
-          </div>
-          <div className="tool-app-preview">
-            <div className="app-manager-head">
-              <span className="action-label">App trong config</span>
-              <strong>{configuredApps.length || 0} app</strong>
-            </div>
-            <div className="app-target-grid compact">
-              {(configuredApps.length ? configuredApps : toolApps.slice(0, 12)).map((app) => (
-                <div key={app.name} className="app-target">
-                  <span>{app.name}</span>
-                  {app.hasAsanaPat ? <StatusPill value="enabled" /> : null}
-                </div>
-              ))}
-            </div>
-            <span className="small-note">{selectedApp?.folder || "Chọn app để xem đường dẫn UNC/NMS"}</span>
-          </div>
-        </div>
-      </section>
-
-      <section className="project-grid">
-        {visibleProjects.map((project) => {
-          const color = project.theme_color ?? "#2563eb";
-          const progress = project.video_count ? Math.round((project.passed_count / project.video_count) * 100) : 0;
-          return (
-            <Link className="project-card" key={project.id} href={`/projects/${project.id}`} style={{ "--card-accent": color } as CSSProperties}>
-              <div className="card-topline" />
-              <div className="card-head">
-                <div>
-                  <h2>{project.name}</h2>
-                  <p>{project.subtitle ?? project.nms_path ?? "Chưa có đường dẫn NMS"}</p>
-                </div>
-              </div>
-              <div className="mini-stats">
-                <span><strong>{project.video_count}</strong><small>Tổng</small></span>
-                <span className="success"><strong>{project.passed_count}</strong><small>Pass</small></span>
-                <span className="danger"><strong>{project.failed_count}</strong><small>Lỗi</small></span>
-              </div>
-              <div className="progress-label"><span>Tiến độ QC</span><b>{progress}%</b></div>
-              <div className="progress"><span style={{ width: `${progress}%`, background: color }} /></div>
-              <div className="card-footer">
-                <span>Tạo ngày {formatDate(project.baseline_created_date)}</span>
-                <span className="open-button">Mở dự án</span>
-              </div>
-            </Link>
-          );
-        })}
-        {!visibleProjects.length ? (
-          <div className="section empty-state" style={{ gridColumn: "1 / -1" }}>
-            <strong>Chưa có dự án phù hợp</strong>
-            <p>Tạo dự án theo app trong tool resize, sau đó upload video để bắt đầu QC.</p>
-          </div>
-        ) : null}
-      </section>
-
-      <section className="section">
+      <section className="section drive-intro">
         <div className="page-title">
           <div>
-            <h1>Batch gần đây</h1>
-            <p>Các batch upload/import dùng để quét checklist, duyệt video và chạy resize hàng loạt.</p>
+            <div className="eyebrow">Drive batch</div>
+            <h1>Tải link Drive, đổi tên, resize và upload</h1>
+            <p>Luồng chính chỉ còn nhập nhiều folder Drive một lúc, tự tải về local, đổi tên folder/video theo nội dung, rồi resize và đẩy lên NMS/YouTube.</p>
           </div>
-          <Link href="/jobs" className="open-button">Xem tiến trình</Link>
+          <div className="header-actions">
+            <span className="open-button">{presetLabelCount(presets)}</span>
+            <span className="open-button">{periodScope === "day" ? "Theo ngày" : "Theo tuần"}</span>
+            {lastProject ? <Link className="open-button" href={`/projects/${lastProject.id}`}>Mở batch</Link> : null}
+          </div>
         </div>
-        <table>
-          <thead>
-            <tr>
-              <th>Batch</th>
-              <th>App</th>
-              <th>Nguồn</th>
-              <th>Ngày / Tuần</th>
-              <th>Trạng thái</th>
-              <th>Video</th>
-              <th>Đã quét</th>
-              <th>Đã duyệt</th>
-              <th>Lỗi</th>
-            </tr>
-          </thead>
-          <tbody>
-            {visibleFolders.map((folder) => (
-              <tr key={folder.id}>
-                <td>
-                  <Link href={`/folders/${folder.id}`}><strong>{folder.name ?? folder.drive_folder_id}</strong></Link>
-                  <div className="muted">{folder.drive_folder_id}</div>
-                </td>
-                <td>{folder.project?.name ?? "-"}</td>
-                <td><StatusPill value={folder.source_type ?? "drive"} /></td>
-                <td>{folder.period_date ?? "-"}<div className="muted">{folder.period_week}</div></td>
-                <td><StatusPill value={folder.status} /></td>
-                <td>{folder.video_count}</td>
-                <td>{folder.scanned_count}</td>
-                <td>{folder.approved_count}</td>
-                <td>{folder.failed_count}</td>
-              </tr>
-            ))}
-            {!visibleFolders.length ? (
-              <tr>
-                <td colSpan={9} className="muted">Chưa có batch video.</td>
-              </tr>
-            ) : null}
-          </tbody>
-        </table>
+
+        <div className="metric-row drive-metrics">
+          <div className="metric neutral"><span>Batch</span><strong>{totals.batches}</strong></div>
+          <div className="metric info"><span>Video</span><strong>{totals.videos}</strong></div>
+          <div className="metric ok"><span>Ready</span><strong>{totals.ready}</strong></div>
+          <div className="metric warn"><span>Lỗi</span><strong>{totals.failed}</strong></div>
+        </div>
       </section>
+
+      <div className="drive-layout">
+        <div className="drive-main">
+          <form className="drive-workspace" onSubmit={runBatch}>
+            <details className="tool-accordion drive-accordion" open>
+              <summary>
+                <div>
+                  <span className="action-label">Bước 1</span>
+                  <strong>Nhập nhiều link Drive</strong>
+                  <small>Dán mỗi dòng một folder. App sẽ tải về local, đổi tên rồi chạy resize.</small>
+                </div>
+                <span>{parsedItems.length ? `${parsedItems.length} nội dung · ${batchName}` : "Chưa có dòng Drive hợp lệ"}</span>
+              </summary>
+              <div className="accordion-body drive-accordion-body">
+                <div className="drive-card-head">
+                  <div className="tool-summary">
+                    <span>{parsedItems.length} dòng hợp lệ</span>
+                    <span>{selectedAppNames.length ? `${selectedAppNames.length} app đích` : "Chưa chọn app đích"}</span>
+                  </div>
+                  <button
+                    type="submit"
+                    className="primary"
+                    disabled={loading || !permissions.canWriteWorkflow || !parsedItems.length || !presets.length}
+                  >
+                    {loading ? "Đang xử lý..." : "Tải về + Resize + Upload"}
+                  </button>
+                </div>
+
+                <div className="drive-input-grid">
+                  <label className="action-group">
+                    Tên batch
+                    <input value={batchName} onChange={(event) => setBatchName(event.target.value)} placeholder="Drive Batch 2026-05-25" disabled={!permissions.canWriteWorkflow} />
+                  </label>
+                  <label className="action-group">
+                    Chế độ nền
+                    <select value={resizeMode} onChange={(event) => setResizeMode(event.target.value)} disabled={!permissions.canWriteWorkflow}>
+                      <option value="blur">Làm mờ nền (Blur)</option>
+                      <option value="color">Đổ màu nền (Color)</option>
+                      <option value="scale_fill">Crop lấp đầy</option>
+                      <option value="none">Không nền</option>
+                    </select>
+                  </label>
+                </div>
+
+                <label className="action-group drive-textarea-block">
+                  Danh sách nội dung
+                  <textarea
+                    rows={7}
+                    value={linksText}
+                    onChange={(event) => setLinksText(event.target.value)}
+                    placeholder={"Tên nội dung 1 | https://drive.google.com/drive/folders/...\nTên nội dung 2 | https://drive.google.com/drive/folders/..."}
+                    disabled={!permissions.canWriteWorkflow}
+                  />
+                </label>
+
+                <div className="drive-note-row">
+                  <span>Hỗ trợ định dạng `Tên nội dung | link Drive`.</span>
+                  <span>Nhận {parsedItems.length} dòng hợp lệ.</span>
+                </div>
+              </div>
+            </details>
+
+            <details className="tool-accordion drive-accordion" open>
+              <summary>
+                <div>
+                  <span className="action-label">Bước 2</span>
+                  <strong>Xuất file, preset và upload</strong>
+                  <small>Chọn size, kỳ báo cáo, hậu xử lý và đường dẫn output.</small>
+                </div>
+                <span>{presetLabelCount(presets)} · {periodScope === "day" ? "Ngày" : "Tuần"} · {(uploadMetaGcs || uploadGoogleGcs) ? "Upload bật" : "Upload tắt"}</span>
+              </summary>
+              <div className="accordion-body drive-accordion-body">
+                <div className="gcs-stream-grid compact drive-stream-grid">
+                  <div className={`gcs-stream-card ${uploadMetaGcs ? "is-active" : ""}`}>
+                    <div className="gcs-stream-head">
+                      <div>
+                        <span className="action-label">Meta NMS</span>
+                        <strong>{metaBucket || "Chưa cấu hình"}</strong>
+                      </div>
+                      <StatusPill value={uploadMetaGcs ? "enabled" : "disabled"} />
+                    </div>
+                    <p>Upload output sang Meta bucket theo app tag đang chọn.</p>
+                  </div>
+                  <div className={`gcs-stream-card ${uploadGoogleGcs ? "is-active" : ""}`}>
+                    <div className="gcs-stream-head">
+                      <div>
+                        <span className="action-label">YouTube GCS</span>
+                        <strong>{youtubeBucket || "Chưa cấu hình"}</strong>
+                      </div>
+                      <StatusPill value={uploadGoogleGcs ? "enabled" : "disabled"} />
+                    </div>
+                    <p>Upload output sang bucket Google/YouTube nếu bật.</p>
+                  </div>
+                </div>
+
+                <div className="action-panel action-panel-folded drive-action-panel">
+                  <div className="action-group">
+                    <span className="action-label">Resize preset</span>
+                    <div className="chip-row">
+                      <button type="button" className={presets.length === presetPackages.all.length ? "is-active" : ""} onClick={() => togglePresetPackage("all")}>8 size</button>
+                      <button type="button" className={presets.length === presetPackages.main.length && presetPackages.main.every((preset) => presets.includes(preset)) ? "is-active" : ""} onClick={() => togglePresetPackage("main")}>3 size chính</button>
+                      <button type="button" className={presets.length === presetPackages.meta.length && presetPackages.meta.every((preset) => presets.includes(preset)) ? "is-active" : ""} onClick={() => togglePresetPackage("meta")}>4 size Meta</button>
+                      <button type="button" className={presets.length === 0 ? "is-active" : ""} onClick={() => togglePresetPackage("none")}>Bỏ hết</button>
+                    </div>
+                  </div>
+
+                  <div className="action-group">
+                    <span className="action-label">Period upload</span>
+                    <div className="segmented">
+                      <button type="button" className={periodScope === "day" ? "is-active" : ""} onClick={() => setPeriodScope("day")}>Theo ngày</button>
+                      <button type="button" className={periodScope === "week" ? "is-active" : ""} onClick={() => setPeriodScope("week")}>Theo tuần</button>
+                    </div>
+                  </div>
+
+                  <div className="action-group">
+                    <span className="action-label">Sau render</span>
+                    <label className="toggle-line">
+                      <input type="checkbox" checked={copyToUnc} onChange={(event) => setCopyToUnc(event.target.checked)} disabled={!permissions.canWriteWorkflow} />
+                      <span>Copy UNC</span>
+                    </label>
+                    <label className="toggle-line">
+                      <input type="checkbox" checked={uploadMetaGcs} onChange={(event) => setUploadMetaGcs(event.target.checked)} disabled={!permissions.canWriteWorkflow || !metaBucket} />
+                      <span>Upload Meta</span>
+                    </label>
+                    <label className="toggle-line">
+                      <input type="checkbox" checked={uploadGoogleGcs} onChange={(event) => setUploadGoogleGcs(event.target.checked)} disabled={!permissions.canWriteWorkflow || !youtubeBucket} />
+                      <span>Upload YouTube</span>
+                    </label>
+                  </div>
+
+                  <div className="action-group action-wide">
+                    <span className="action-label">Thư mục output</span>
+                    <input value={outputFolder} onChange={(event) => setOutputFolder(event.target.value)} placeholder="Đường dẫn output từ tool resize" disabled={!permissions.canWriteWorkflow} />
+                  </div>
+                </div>
+              </div>
+            </details>
+
+            <details className="tool-accordion drive-accordion" open={selectedAppNames.length > 0}>
+              <summary>
+                <div>
+                  <span className="action-label">Bước 3</span>
+                  <strong>App UNC/NMS</strong>
+                  <small>Chọn app đích để đẩy output sang Meta, YouTube hoặc UNC nội bộ.</small>
+                </div>
+                <span>{selectedAppNames.length ? `${selectedAppNames.length} app đã chọn` : "Chưa chọn app đích"}</span>
+              </summary>
+              <div className="accordion-body drive-accordion-body">
+                <div className="app-manager-tools">
+                  <input value={appSearch} onChange={(event) => setAppSearch(event.target.value)} placeholder="Tìm app hoặc thư mục..." disabled={!permissions.canWriteWorkflow} />
+                  <button type="button" onClick={selectConfiguredApps} disabled={!permissions.canWriteWorkflow}>Theo config</button>
+                  <button type="button" onClick={selectVisibleApps} disabled={!permissions.canWriteWorkflow}>Chọn hết</button>
+                  <button type="button" onClick={clearApps} disabled={!permissions.canWriteWorkflow}>Bỏ hết</button>
+                </div>
+                <div className="app-target-grid compact drive-app-grid">
+                  {visibleApps.map((app) => (
+                    <label key={app.name} className={`check-option app-target ${selectedAppNames.includes(app.name) ? "is-active" : ""}`}>
+                      <input type="checkbox" checked={selectedAppNames.includes(app.name)} onChange={() => toggleApp(app.name)} disabled={!permissions.canWriteWorkflow} />
+                      <span>{app.name}{app.pinned ? " *" : ""}</span>
+                    </label>
+                  ))}
+                  {!visibleApps.length ? <span className="muted">Chưa có app trong tool config.</span> : null}
+                </div>
+                <span className="stream-status">{selectedAppSummary}</span>
+              </div>
+            </details>
+          </form>
+
+          {message ? <p className={`message drive-message ${message.toLowerCase().includes("không thể") || message.toLowerCase().includes("lỗi") ? "error" : ""}`}>{message}</p> : null}
+
+          {lastProject ? (
+            <section className="section drive-result">
+              <div className="section-head">
+                <div>
+                  <h2>Batch gần nhất</h2>
+                  <p>{lastProject.name}</p>
+                </div>
+                <Link href={`/projects/${lastProject.id}`} className="open-button">Mở batch</Link>
+              </div>
+            </section>
+          ) : null}
+
+          <section className="section drive-history">
+            <div className="section-head">
+              <div>
+                <h2>Lịch sử import gần đây</h2>
+                <p>Các folder vừa tải về local, đã đổi tên và sẵn sàng resize/upload.</p>
+              </div>
+            </div>
+
+            <div className="table-scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Folder</th>
+                    <th>Project</th>
+                    <th>Nguồn</th>
+                    <th>Ngày / Tuần</th>
+                    <th>Trạng thái</th>
+                    <th>Video</th>
+                    <th>Approved</th>
+                    <th>Lỗi</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {recentFolders.map((folder) => (
+                    <tr key={folder.id}>
+                      <td>
+                        <strong>{folder.name ?? folder.drive_folder_id}</strong>
+                        <div className="muted">{folder.drive_folder_id}</div>
+                      </td>
+                      <td>{folder.project ? <Link href={`/projects/${folder.project.id}`}>{folder.project.name}</Link> : "-"}</td>
+                      <td><StatusPill value={folder.source_type ?? "drive"} /></td>
+                      <td>{formatDate(folder.period_date)}<div className="muted">{folder.period_week ?? "-"}</div></td>
+                      <td><StatusPill value={folder.status} /></td>
+                      <td>{folder.video_count}</td>
+                      <td>{folder.approved_count}</td>
+                      <td>{folder.failed_count}</td>
+                    </tr>
+                  ))}
+                  {!recentFolders.length ? (
+                    <tr>
+                      <td colSpan={8} className="muted">Chưa có batch import nào.</td>
+                    </tr>
+                  ) : null}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+
+        <aside className="drive-inspector">
+          <div className="nms-card drive-inspector-card">
+            <strong>Luồng thực thi</strong>
+            <div className="workflow-steps drive-flow">
+              <div className={`workflow-step ${parsedItems.length ? "is-ready" : ""}`}>
+                <span>1</span>
+                <strong>Nhập Drive</strong>
+                <small>{parsedItems.length ? `${parsedItems.length} nội dung đã nhận` : "Dán danh sách folder"}</small>
+              </div>
+              <div className={`workflow-step ${presets.length ? "is-ready" : ""}`}>
+                <span>2</span>
+                <strong>Preset & period</strong>
+                <small>{presetLabelCount(presets)} · {periodScope === "day" ? "theo ngày" : "theo tuần"}</small>
+              </div>
+              <div className={`workflow-step ${copyToUnc || uploadMetaGcs || uploadGoogleGcs ? "is-ready" : ""}`}>
+                <span>3</span>
+                <strong>Xuất file</strong>
+                <small>{copyToUnc ? "UNC bật" : "UNC tắt"} · {uploadMetaGcs || uploadGoogleGcs ? "Upload bật" : "Upload tắt"}</small>
+              </div>
+              <div className={`workflow-step ${selectedAppNames.length ? "is-ready" : ""}`}>
+                <span>4</span>
+                <strong>Đẩy NMS / YouTube</strong>
+                <small>{selectedAppNames.length ? `${selectedAppNames.length} app đích` : "Chưa chọn app"}</small>
+              </div>
+            </div>
+          </div>
+
+          <div className="nms-card drive-inspector-card">
+            <strong>Thông tin tool hiện tại</strong>
+            <span>Tool dir: {toolDir || "-"}</span>
+            <span>Output default: {toolConfig?.output_folder || "-"}</span>
+            <span>Mode: {toolConfig?.mode || "-"} / Background: {toolConfig?.bg_style || "-"}</span>
+            <span>Core user: {toolConfig?.core_user || "-"}</span>
+            <span>Meta: {metaBucket || "-"}</span>
+            <span>YouTube: {youtubeBucket || "-"}</span>
+            <div className="selected-app-chips">
+              {selectedAppPreview.length ? selectedAppPreview.map((app) => <span key={app}>{app}</span>) : <span>Chưa chọn app đích.</span>}
+              {selectedAppNames.length > selectedAppPreview.length ? <span>+{selectedAppNames.length - selectedAppPreview.length}</span> : null}
+            </div>
+            {lastProject ? <Link className="open-button" href={`/projects/${lastProject.id}`}>Mở batch gần nhất</Link> : null}
+          </div>
+        </aside>
+      </div>
     </>
   );
 }

@@ -9,9 +9,11 @@ __pycache__
 .pytest_cache
 dev-server.log
 dev-server.err.log
+dev-server.out.log
 server-wrapper.log
 server-wrapper.err.log
 .local-data
+.tmp
 .resize-test*
 ffmpeg-*/
 tool_resize/

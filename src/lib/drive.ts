@@ -1,4 +1,8 @@
+import fs from "fs/promises";
+import { createWriteStream } from "fs";
 import { google } from "googleapis";
+import path from "path";
+import { Readable } from "stream";
 
 export function extractDriveFolderId(input: string) {
   const trimmed = input.trim();
@@ -141,4 +145,36 @@ export async function createDriveUploadSession(input: {
   const uploadUrl = response.headers.get("location");
   if (!uploadUrl) throw new Error("Google Drive did not return an upload URL");
   return uploadUrl;
+}
+
+export async function downloadDriveFile(fileId: string, destination: string) {
+  const auth = driveAuthClient();
+  const token = await auth.getAccessToken();
+  if (!token.token) throw new Error("Failed to get Google Drive access token");
+
+  const response = await fetch(`https://www.googleapis.com/drive/v3/files/${fileId}?alt=media&supportsAllDrives=true`, {
+    headers: {
+      Authorization: `Bearer ${token.token}`
+    }
+  });
+
+  if (!response.ok || !response.body) {
+    throw new Error(`Failed to download Drive file: ${await response.text()}`);
+  }
+
+  await fs.mkdir(path.dirname(destination), { recursive: true });
+  await new Promise<void>((resolve, reject) => {
+    const stream = createWriteStream(destination);
+    const readable = Readable.fromWeb(response.body as any);
+    const cleanup = (error?: Error) => {
+      stream.destroy();
+      readable.destroy();
+      if (error) reject(error);
+      else resolve();
+    };
+    stream.on("finish", () => cleanup());
+    stream.on("error", (error) => cleanup(error));
+    readable.on("error", (error) => cleanup(error));
+    readable.pipe(stream);
+  });
 }

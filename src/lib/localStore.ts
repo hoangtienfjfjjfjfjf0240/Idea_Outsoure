@@ -272,6 +272,125 @@ export function localUpsertProject(name: string, options: { nmsPath?: string | n
   return project;
 }
 
+export function localAddImportedFolder(input: {
+  projectId: string;
+  driveFolderId: string;
+  name: string;
+  path: string;
+  sourceType?: string;
+  localPath?: string | null;
+  periodDate?: string;
+  periodWeek?: string | null;
+  status?: string;
+  createdAt?: string;
+}) {
+  const db = readDb();
+  const project = db.projects.find((item) => item.id === input.projectId || item.slug === input.projectId);
+  if (!project) throw new Error("Local project not found");
+
+  const folderId = `local-folder-${project.slug}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  const folder: LocalFolder = {
+    id: folderId,
+    project_id: project.id,
+    drive_folder_id: input.driveFolderId,
+    name: input.name,
+    path: input.path,
+    source_type: input.sourceType ?? "drive_import",
+    local_path: input.localPath ?? input.path,
+    period_date: input.periodDate ?? isoDate(),
+    period_week: input.periodWeek ?? isoWeek(),
+    status: input.status ?? "imported",
+    created_at: input.createdAt ?? new Date().toISOString()
+  };
+
+  db.folders = [...(db.folders ?? []), folder];
+  writeDb(db);
+  return folder;
+}
+
+export function localAddImportedVideo(input: {
+  folderId: string;
+  driveFileId: string;
+  name: string;
+  mimeType?: string | null;
+  sizeBytes?: number | null;
+  sourceType?: string;
+  localPath: string;
+  driveViewLink?: string | null;
+  drivePreviewLink?: string | null;
+  thumbnailUrl?: string | null;
+  scanStatus?: string;
+  approvalStatus?: string;
+  manualStatus?: string;
+  reviewComment?: string | null;
+}) {
+  const db = readDb();
+  const folder = (db.folders ?? []).find((item) => item.id === input.folderId);
+  if (!folder) throw new Error("Local folder not found");
+
+  const videoId = `local-video-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const video: LocalVideo = {
+    id: videoId,
+    folder_id: folder.id,
+    drive_file_id: input.driveFileId,
+    name: input.name,
+    mime_type: input.mimeType ?? "video/mp4",
+    size_bytes: input.sizeBytes ?? null,
+    source_type: input.sourceType ?? "drive_import",
+    local_path: input.localPath,
+    scan_status: input.scanStatus ?? "passed",
+    approval_status: input.approvalStatus ?? "approved",
+    manual_status: input.manualStatus ?? "win",
+    review_comment: input.reviewComment ?? null,
+    drive_view_link: input.driveViewLink ?? null,
+    drive_preview_link: input.drivePreviewLink ?? null,
+    thumbnail_url: input.thumbnailUrl ?? null,
+    duration_sec: null,
+    width: null,
+    height: null,
+    fps: null,
+    codec: null,
+    has_audio: null,
+    bitrate_bps: null,
+    audio_channels: null,
+    scan_results: [],
+    created_at: new Date().toISOString()
+  };
+
+  db.videos = [...(db.videos ?? []), video];
+  writeDb(db);
+  return video;
+}
+
+export function localAddImportedVideos(input: {
+  folderId: string;
+  videos: Array<{
+    driveFileId: string;
+    name: string;
+    mimeType?: string | null;
+    sizeBytes?: number | null;
+    localPath: string;
+    driveViewLink?: string | null;
+    drivePreviewLink?: string | null;
+    thumbnailUrl?: string | null;
+  }>;
+}) {
+  return input.videos.map((video) => localAddImportedVideo({
+    folderId: input.folderId,
+    driveFileId: video.driveFileId,
+    name: video.name,
+    mimeType: video.mimeType ?? "video/mp4",
+    sizeBytes: video.sizeBytes ?? null,
+    localPath: video.localPath,
+    driveViewLink: video.driveViewLink,
+    drivePreviewLink: video.drivePreviewLink,
+    thumbnailUrl: video.thumbnailUrl,
+    scanStatus: "passed",
+    approvalStatus: "approved",
+    manualStatus: "win"
+  }));
+}
+
 export function localAddUploadedVideo(input: {
   projectId: string;
   fileName: string;

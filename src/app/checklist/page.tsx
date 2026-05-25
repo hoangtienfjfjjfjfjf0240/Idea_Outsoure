@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { StatusPill } from "@/components/StatusPill";
+import { useAuth } from "@/components/AuthContext";
 
 type Rule = {
   id?: string;
@@ -37,6 +38,8 @@ function ruleNote(rule: Rule) {
 }
 
 export default function ChecklistPage() {
+  const { permissions } = useAuth();
+  const canEditChecklist = permissions.canManageChecklist;
   const [rules, setRules] = useState<Rule[]>([]);
   const [message, setMessage] = useState("");
   const [loading, setLoading] = useState(false);
@@ -75,6 +78,10 @@ export default function ChecklistPage() {
   }
 
   async function save() {
+    if (!canEditChecklist) {
+      setMessage("Chỉ Admin mới được sửa checklist.");
+      return;
+    }
     setLoading(true);
     setMessage("");
     try {
@@ -101,7 +108,7 @@ export default function ChecklistPage() {
           <h1>Checklist QC video creative</h1>
           <p>Các rule tự động sẽ được dùng khi bấm Scan checklist. Các mục cần cảm quan vẫn để người QC xác nhận trong màn preview video.</p>
         </div>
-        <button className="primary" onClick={save} disabled={loading}>
+        <button className="primary" onClick={save} disabled={loading || !canEditChecklist}>
           {loading ? "Đang lưu..." : "Lưu checklist"}
         </button>
       </div>
@@ -130,6 +137,7 @@ export default function ChecklistPage() {
                       <input
                         type="checkbox"
                         checked={rule.enabled}
+                        disabled={!canEditChecklist}
                         onChange={(event) => setRules((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, enabled: event.target.checked } : item))}
                       />
                       <StatusPill value={rule.enabled ? "enabled" : "disabled"} />
@@ -141,7 +149,7 @@ export default function ChecklistPage() {
                       {Object.keys(rule.config_json ?? {}).map((key) => (
                         <label key={key}>
                           {key}
-                          <input value={fieldValue(rule, key)} onChange={(event) => updateConfig(index, key, event.target.value)} />
+                          <input value={fieldValue(rule, key)} disabled={!canEditChecklist} onChange={(event) => updateConfig(index, key, event.target.value)} />
                         </label>
                       ))}
                     </div>

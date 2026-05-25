@@ -2,11 +2,12 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { StatusPill } from "@/components/StatusPill";
 
 export function Navbar() {
   const pathname = usePathname();
   const links = [
-    { href: "/", label: "Dashboard" },
+    { href: "/", label: "Drive batch" },
     { href: "/checklist", label: "Checklist QC" },
     { href: "/jobs", label: "Tiến trình" }
   ];
@@ -27,6 +28,10 @@ export function Navbar() {
           );
         })}
       </nav>
+      <div className="nav-account">
+        <StatusPill value="enabled" />
+        <span className="muted">Trực tiếp, không cần đăng nhập</span>
+      </div>
     </header>
   );
 }
