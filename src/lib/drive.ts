@@ -1,5 +1,5 @@
 import fs from "fs/promises";
-import { createWriteStream } from "fs";
+import { createWriteStream, existsSync } from "fs";
 import { google } from "googleapis";
 import path from "path";
 import { Readable } from "stream";
@@ -20,12 +20,19 @@ export function driveClient() {
   const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
   const refreshToken = process.env.GOOGLE_REFRESH_TOKEN;
 
-  if (!clientId || !clientSecret || !refreshToken) {
-    throw new Error("Missing Google Drive OAuth environment variables");
+  if (clientId && clientSecret && refreshToken) {
+    const auth = new google.auth.OAuth2(clientId, clientSecret);
+    auth.setCredentials({ refresh_token: refreshToken });
+    return google.drive({ version: "v3", auth });
   }
 
-  const auth = new google.auth.OAuth2(clientId, clientSecret);
-  auth.setCredentials({ refresh_token: refreshToken });
+  const keyFile = driveServiceAccountPath();
+  if (!keyFile) throw new Error("Missing Google Drive OAuth variables or service account JSON");
+
+  const auth = new google.auth.GoogleAuth({
+    keyFile,
+    scopes: ["https://www.googleapis.com/auth/drive"]
+  });
   return google.drive({ version: "v3", auth });
 }
 
@@ -34,13 +41,37 @@ export function driveAuthClient() {
   const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
   const refreshToken = process.env.GOOGLE_REFRESH_TOKEN;
 
-  if (!clientId || !clientSecret || !refreshToken) {
-    throw new Error("Missing Google Drive OAuth environment variables");
+  if (clientId && clientSecret && refreshToken) {
+    const auth = new google.auth.OAuth2(clientId, clientSecret);
+    auth.setCredentials({ refresh_token: refreshToken });
+    return auth;
   }
 
-  const auth = new google.auth.OAuth2(clientId, clientSecret);
-  auth.setCredentials({ refresh_token: refreshToken });
-  return auth;
+  const keyFile = driveServiceAccountPath();
+  if (!keyFile) throw new Error("Missing Google Drive OAuth variables or service account JSON");
+
+  return new google.auth.GoogleAuth({
+    keyFile,
+    scopes: ["https://www.googleapis.com/auth/drive"]
+  });
+}
+
+function driveServiceAccountPath() {
+  const candidates = [
+    process.env.GOOGLE_DRIVE_CREDENTIALS_PATH,
+    process.env.GOOGLE_APPLICATION_CREDENTIALS,
+    path.join(process.cwd(), "tool_resize", "config222.json")
+  ].filter(Boolean) as string[];
+
+  return candidates.find((candidate) => existsSync(candidate)) ?? null;
+}
+
+async function driveAccessToken() {
+  const auth = driveAuthClient();
+  const result = await auth.getAccessToken();
+  const token = typeof result === "string" ? result : result?.token;
+  if (!token) throw new Error("Failed to get Google Drive access token");
+  return token;
 }
 
 export function isVideoMimeType(mimeType?: string | null) {
@@ -51,7 +82,7 @@ export async function getDriveFolder(folderId: string) {
   const drive = driveClient();
   const res = await drive.files.get({
     fileId: folderId,
-    fields: "id,name,mimeType",
+    fields: "id,name,mimeType,webViewLink",
     supportsAllDrives: true
   });
   return res.data;
@@ -82,6 +113,34 @@ export async function listVideoFiles(folderId: string) {
   } while (pageToken);
 
   return files;
+}
+
+export async function listDriveFolders(folderId: string) {
+  const drive = driveClient();
+  const folders: Array<{
+    id?: string | null;
+    name?: string | null;
+    mimeType?: string | null;
+    webViewLink?: string | null;
+  }> = [];
+  let pageToken: string | undefined;
+
+  do {
+    const res = await drive.files.list({
+      q: `'${folderId}' in parents and mimeType = 'application/vnd.google-apps.folder' and trashed = false`,
+      fields: "nextPageToken,files(id,name,mimeType,webViewLink)",
+      orderBy: "name_natural",
+      pageSize: 1000,
+      pageToken,
+      includeItemsFromAllDrives: true,
+      supportsAllDrives: true
+    });
+
+    folders.push(...(res.data.files ?? []));
+    pageToken = res.data.nextPageToken ?? undefined;
+  } while (pageToken);
+
+  return folders;
 }
 
 export async function findOrCreateDriveFolder(parentId: string, name: string) {
@@ -116,16 +175,14 @@ export async function createDriveUploadSession(input: {
   mimeType: string;
   sizeBytes: number;
 }) {
-  const auth = driveAuthClient();
-  const token = await auth.getAccessToken();
-  if (!token.token) throw new Error("Failed to get Google Drive access token");
+  const token = await driveAccessToken();
 
   const response = await fetch(
     "https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&supportsAllDrives=true&fields=id,name,mimeType,size,webViewLink,thumbnailLink",
     {
       method: "POST",
       headers: {
-        Authorization: `Bearer ${token.token}`,
+        Authorization: `Bearer ${token}`,
         "Content-Type": "application/json; charset=UTF-8",
         "X-Upload-Content-Type": input.mimeType,
         "X-Upload-Content-Length": String(input.sizeBytes)
@@ -148,13 +205,11 @@ export async function createDriveUploadSession(input: {
 }
 
 export async function downloadDriveFile(fileId: string, destination: string) {
-  const auth = driveAuthClient();
-  const token = await auth.getAccessToken();
-  if (!token.token) throw new Error("Failed to get Google Drive access token");
+  const token = await driveAccessToken();
 
   const response = await fetch(`https://www.googleapis.com/drive/v3/files/${fileId}?alt=media&supportsAllDrives=true`, {
     headers: {
-      Authorization: `Bearer ${token.token}`
+      Authorization: `Bearer ${token}`
     }
   });
 
